@@ -1,0 +1,76 @@
+version: "3.9"
+
+services:
+  # ─── Reflex App ───────────────────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"   # Frontend (Next.js)
+      - "8000:8000"   # Backend (FastAPI)
+    environment:
+      - DATABASE_URL=postgresql://bistro:bistro@db:5432/bistro_dev
+      - REDIS_URL=redis://redis:6379/0
+      - ENV=production
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - ./bistro_dev:/app/bistro_dev   # hot-reload in dev
+    restart: unless-stopped
+    networks:
+      - bistro_net
+
+  # ─── PostgreSQL ───────────────────────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bistro
+      POSTGRES_PASSWORD: bistro
+      POSTGRES_DB: bistro_dev
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bistro -d bistro_dev"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks:
+      - bistro_net
+
+  # ─── Redis ────────────────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    command: redis-server --save 60 1 --loglevel warning
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    networks:
+      - bistro_net
+
+  # ─── Adminer (DB GUI) ─────────────────────────────────────────────────────
+  adminer:
+    image: adminer
+    ports:
+      - "8080:8080"
+    depends_on:
+      - db
+    restart: unless-stopped
+    networks:
+      - bistro_net
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  bistro_net:
+    driver: bridge
